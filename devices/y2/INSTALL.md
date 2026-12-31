@@ -102,6 +102,33 @@ The installation process is now complete and you can begin using Sonora Pocket i
 It's possible, but you'll have to ask your robot how to install manually from macOS.  Sorry, but I don't have a Mac to test this on.
 </details>
 
+## Join Wi-Fi over USB
+
+Once you've enabled Wi-Fi with `system.img`, you can use the wheel to type your password or copy it from your computer. This works the first time you choose a network and whenever you want to change it. You don't need an internet connection.
+
+1. On a computer you trust, make a **plain text** file named `wifi.txt`. In TextEdit on a Mac, choose **Format → Make Plain Text** and turn off smart quotes. Replace the example name and password with yours.
+
+   ```text
+   ssid=Harbor House
+   password=Fictional key=42!
+   hidden=false
+   ```
+
+2. Plug the powered-on player into your computer with a USB data cable. On macOS, open [OpenMTP](https://github.com/ganeshrvel/openmtp/releases). On Windows, use File Explorer. On Linux, use a file manager with MTP support.
+3. Open the player's **Internal Storage** and copy `wifi.txt` directly into it, outside any folder. The `Firmware` folder is just for `system.img`. Wait for the transfer to finish.
+4. At setup, press **OK** when asked to choose a network. Otherwise, open **Settings → Wi-Fi**. Leave the list open for a few seconds. If it's already open, you can copy the file while you're there.
+5. Check the network name. If you copied the file and recognize the name, turn the wheel to **Join This Network** and press **OK**. Otherwise, choose **Cancel** or press Back.
+
+**The file contains your password in plain text.** Anyone with access to the file can read it. The player deletes its copy when you answer, before trying to join, so a failed attempt also needs a fresh copy. It deletes invalid files, too. Deletion isn't a secure erase. Check that the file is gone, and delete your computer's copy when you're done.
+
+### If it doesn't work
+
+- **No question appeared?** Check that the file is named exactly `wifi.txt`, including the extension, and is at the top of Internal Storage. Refresh the view in your file manager. Finish the firmware step first.
+- **File or password error?** Save as UTF-8, up to 1,024 bytes. Use each key once, in lowercase, with no spaces around the key. The network name takes 1–32 bytes and the password 8–63 bytes. Some characters take more than one byte. Spaces at either end of a value, quotes, backslashes, and extra equals signs all count. Type them exactly as they are, without adding quotes or escapes. Keep each value on one line.
+- **Hidden network?** Use `hidden=true` if your router doesn't announce the name. Otherwise use `hidden=false` or leave that line out.
+- **Couldn't join?** Check the spelling, password, signal, and router settings. Use a 2.4 GHz WPA or WPA2 personal network. For a network without a password, use the regular Wi-Fi menu. A failed attempt leaves your saved password in place.
+- **Can't read or delete the file?** Remove it from Internal Storage using your computer. Check that the storage is writable before copying a fresh file. The player won't try to join if it can't remove the file.
+
 ## Updates
 
 ### Updating OTA

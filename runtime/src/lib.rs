@@ -442,8 +442,11 @@ pub fn run(device: impl Device) -> Result<(), Box<dyn std::error::Error>> {
         backend.look();
     }
 
-    // Wi-Fi, where there is a supplicant to ask.
-    let network = device.network().filter(|n| !flag("--demo") && std::path::Path::new(n.supplicant()).parent().is_some_and(|d| d.exists()));
+    // Players accepting a file may still be waiting for radio firmware
+    // and the supplicant's socket directory at first boot.
+    let network = device.network().filter(|n| {
+        !flag("--demo") && (n.wifi_file().is_some() || std::path::Path::new(n.supplicant()).parent().is_some_and(|d| d.exists()))
+    });
     let wifi = network.clone().map(|n| wifi::start(n, device.scratch(), wake));
     let mut address_look = Instant::now();
     if wifi.is_some() {
@@ -452,7 +455,7 @@ pub fn run(device: impl Device) -> Result<(), Box<dyn std::error::Error>> {
     if flag("--wifi") {
         app.open_wifi();
     }
-    let mut wifi_watching = false;
+    let mut wifi_watching = (false, false);
     let mut wifi_resting = false;
     // Bluetooth, where the player has it, and where its sound goes.
     let bluetooth = device.bluetooth().filter(|_| !flag("--demo")).map(|radio| bluetooth::start(radio, wake));
@@ -741,6 +744,7 @@ pub fn run(device: impl Device) -> Result<(), Box<dyn std::error::Error>> {
                     app.set_looked(*number, has);
                 }
                 let _ = commands.send(match request {
+                    sonora_ui::wifi::Request::Import(join) => wifi::Command::Import(join),
                     sonora_ui::wifi::Request::Scan => wifi::Command::Scan,
                     sonora_ui::wifi::Request::Join { name, password, hidden } => wifi::Command::Join { name, password, hidden },
                     sonora_ui::wifi::Request::Forget { name } => wifi::Command::Forget(name),
@@ -762,10 +766,10 @@ pub fn run(device: impl Device) -> Result<(), Box<dyn std::error::Error>> {
                 wifi_resting = resting;
                 let _ = commands.send(wifi::Command::Rest(resting));
             }
-            let watching = app.wants_networks() && screen.lit;
+            let watching = (app.wants_networks() && screen.lit, app.wifi_list_shown() && screen.lit);
             if watching != wifi_watching {
                 wifi_watching = watching;
-                let _ = commands.send(wifi::Command::Watch(watching));
+                let _ = commands.send(wifi::Command::Watch { scan: watching.0, files: watching.1 });
             }
         }
 

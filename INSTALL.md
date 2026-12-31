@@ -25,7 +25,8 @@
       <img src="docs/images/wifi/wpa2.svg" alt="WPA2: supported" height="22">
       <img src="docs/images/wifi/wpa3-off.svg" alt="WPA3: not supported" height="22">
       <br><br>
-      <a href="devices/y2/INSTALL.md">Installation instructions</a>
+      <a href="devices/y2/INSTALL.md">Installation instructions</a><br>
+      <a href="devices/y2/INSTALL.md#join-wi-fi-over-usb">Join Wi-Fi over USB</a>
     </td>
   </tr>
 </table>

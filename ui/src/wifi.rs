@@ -44,6 +44,20 @@ pub struct Wifi {
     /// The last look the app asked for (`Request::Look`) that had been taken
     /// when this was seen.
     pub look: u32,
+    /// A one-time message from the host. Never carries a password.
+    pub import: Option<Import>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Import {
+    Ask(String),
+    Invalid,
+    Name,
+    Password,
+    Read,
+    Delete,
+    Joined,
+    Failed,
 }
 
 /// Where the owner's copying of the radio's firmware stands.
@@ -108,6 +122,8 @@ pub enum Request {
     /// Join a network: with this password, or with the saved one. A
     /// `hidden` network does not announce its name and is asked for by it.
     Join { name: String, password: Option<String>, hidden: bool },
+    /// Answer the one outstanding file question.
+    Import(bool),
     /// Forget a saved network and its password.
     Forget { name: String },
     /// See now whether the player is on its network, and look often until it

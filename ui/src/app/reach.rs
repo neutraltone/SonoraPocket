@@ -229,7 +229,7 @@ impl App {
 
     /// The page in front is where a network is chosen.
     fn choosing_network(&self) -> bool {
-        self.wants_networks() || matches!(self.top(), Screen::List(l) if matches!(l.kind, Kind::NetworkMenu(_) | Kind::ForgetNetworkAsk(_)))
+        self.wants_networks() || matches!(self.top(), Screen::List(l) if matches!(l.kind, Kind::NetworkMenu(_) | Kind::ForgetNetworkAsk(_) | Kind::WifiImport(_)))
     }
 
     /// The words are up, and the page under them hears nothing.

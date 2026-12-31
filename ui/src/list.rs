@@ -250,6 +250,7 @@ pub enum Kind {
     NetworkMenu(String),
     /// Asks before forgetting a saved network.
     ForgetNetworkAsk(String),
+    WifiImport(String),
     /// Bluetooth: on or off, its devices, and a search for more.
     Bluetooth,
     /// Where the player's own sound goes.
@@ -303,6 +304,7 @@ impl Kind {
                 | Kind::WifiStatus
                 | Kind::NetworkMenu(_)
                 | Kind::ForgetNetworkAsk(_)
+                | Kind::WifiImport(_)
                 | Kind::Bluetooth
                 | Kind::Output
                 | Kind::BtDevice(_)
@@ -640,6 +642,7 @@ pub enum Action {
     Network(String),
     /// Join the saved network of this name.
     JoinNetwork(String),
+    JoinImport,
     /// Type the name of a network that is not in the list.
     OtherNetwork,
     /// Type a new password for the network of this name.
@@ -801,6 +804,7 @@ impl Action {
             | Action::Locale(_)
             | Action::Network(_)
             | Action::JoinNetwork(_)
+            | Action::JoinImport
             | Action::OtherNetwork
             | Action::NetworkPassword(_)
             | Action::ForgetNetwork(_)

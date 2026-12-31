@@ -6,15 +6,17 @@
 
 use std::fs;
 use std::os::unix::net::UnixDatagram;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod import;
+
 use crate::device::Network;
-use sonora_ui::wifi::{parse_link, parse_saved, parse_scan, parse_signal, parse_status, with_connected, Wifi};
+use sonora_ui::wifi::{parse_link, parse_saved, parse_scan, parse_signal, parse_status, with_connected, Import, Wifi};
 
 /// The player's view of its network, and the folder for the app's own
 /// sockets, set when watching starts.
@@ -56,7 +58,8 @@ const FIRST_LOOK: Duration = Duration::from_secs(12);
 pub enum Command {
     /// Look for networks, and keep looking while `watch` stays true.
     Scan,
-    Watch(bool),
+    Watch { scan: bool, files: bool },
+    Import(bool),
     /// `hidden`: the network does not announce its name.
     Join { name: String, password: Option<String>, hidden: bool },
     /// Forget a saved network and its password.
@@ -123,6 +126,10 @@ fn hex(text: &str) -> String {
     text.bytes().map(|b| format!("{b:02x}")).collect()
 }
 
+fn valid_password(password: &str) -> bool {
+    (8..=63).contains(&password.len()) && !password.chars().any(char::is_control)
+}
+
 fn online() -> bool {
     network().online()
 }
@@ -168,6 +175,12 @@ impl Worker {
             if self.out.send(state).is_ok() {
                 (self.wake)();
             }
+        }
+    }
+
+    fn notify(&self, message: Import) {
+        if self.out.send(Wifi { import: Some(message), ..self.state.clone() }).is_ok() {
+            (self.wake)();
         }
     }
 
@@ -247,13 +260,13 @@ impl Worker {
         self.publish(state);
     }
 
-    fn join(&mut self, name: String, password: Option<String>, hidden: bool) {
+    fn join(&mut self, name: String, password: Option<String>, hidden: bool) -> bool {
         let mut state = self.state.clone();
         state.joining = Some(name.clone());
         state.failed = None;
         self.publish(state);
 
-        let joined = self.try_join(&name, password.as_deref(), hidden);
+        let joined = self.try_join(&name, password, hidden);
         let mut state = self.state.clone();
         state.joining = None;
         if joined {
@@ -264,6 +277,7 @@ impl Worker {
         }
         self.publish(state);
         self.look();
+        joined
     }
 
     /// Remove every saved network of this name, and keep the list so.
@@ -283,7 +297,7 @@ impl Worker {
         self.publish(state);
     }
 
-    fn try_join(&mut self, name: &str, password: Option<&str>, hidden: bool) -> bool {
+    fn try_join(&mut self, name: &str, password: Option<String>, hidden: bool) -> bool {
         if name.is_empty() || name.len() > 32 {
             return false;
         }
@@ -295,7 +309,7 @@ impl Worker {
             (Some(password), _) => {
                 // wpa_supplicant takes a quoted password as it stands, up
                 // to the last quote, so nothing in it needs escaping.
-                if !password.is_empty() && (!(8..=63).contains(&password.len()) || password.chars().any(char::is_control)) {
+                if !password.is_empty() && !valid_password(&password) {
                     return false;
                 }
                 let Some(id) = control.ask("ADD_NETWORK").and_then(|t| t.trim().parse::<u32>().ok()) else { return false };
@@ -320,17 +334,22 @@ impl Worker {
 
         // A second socket hears what happens to the attempt.
         let events = Control::open().filter(|c| c.ask("ATTACH").is_some());
-        let _ = control.ask(&format!("SELECT_NETWORK {id}"));
+        let selected = control.ask(&format!("SELECT_NETWORK {id}")).is_some();
         let until = Instant::now() + JOIN_LIMIT;
         let mut joined = false;
-        while Instant::now() < until {
+        while selected && Instant::now() < until {
             match events.as_ref().and_then(|e| e.event(Duration::from_millis(700))) {
                 Some(event) if event.contains("WRONG_KEY") || event.contains("auth_failures=2") => break,
                 Some(_) => {}
                 None if events.is_none() => thread::sleep(Duration::from_millis(700)),
                 None => {}
             }
-            if control.ask("STATUS").and_then(|t| parse_status(&t)).as_deref() == Some(name) {
+            // The old connection can still report COMPLETED for this
+            // same SSID. Only the selected profile proves the new key.
+            if control.ask("STATUS").is_some_and(|status| {
+                status.lines().find_map(|l| l.strip_prefix("id=")).and_then(|v| v.parse().ok()) == Some(id)
+                    && parse_status(&status).as_deref() == Some(name)
+            }) {
                 joined = true;
                 break;
             }
@@ -360,6 +379,7 @@ impl Worker {
 /// Start watching Wi-Fi. Its state arrives on the returned channel, after
 /// `wake` has been called.
 pub fn start(network: Arc<dyn Network>, scratch: &str, wake: impl Fn() + Send + 'static) -> (Sender<Command>, Receiver<Wifi>) {
+    let path = network.wifi_file().map(Path::new);
     let _ = SETUP.set((network, scratch.to_owned()));
     let _ = fs::create_dir_all(scratch);
     // Sockets a run before this one left behind.
@@ -374,8 +394,15 @@ pub fn start(network: Arc<dyn Network>, scratch: &str, wake: impl Fn() + Send + 
     let (out, states) = channel();
     thread::spawn(move || {
         let mut worker = Worker { state: Wifi::default(), out, wake: Box::new(wake), watching: false, resting: false, offline_since: Instant::now(), last_scan: None, asked: None, opened: None, retried: None, retry_after: RETRY_FIRST, question: None };
+        let mut imports = import::Inbox::default();
+        let mut files = false;
         loop {
             worker.look();
+            if files && !worker.resting && worker.state.firmware.is_none()
+                && let Some(message) = path.and_then(|p| imports.look(p, Instant::now()))
+            {
+                worker.notify(message);
+            }
             let soon = worker.state.connected.is_none() && worker.question.is_some_and(|(_, at)| at.elapsed() < SOON);
             let command = if soon {
                 inbox.recv_timeout(LOOK_SOON)
@@ -398,8 +425,25 @@ pub fn start(network: Arc<dyn Network>, scratch: &str, wake: impl Fn() + Send + 
                     worker.asked = Some(Instant::now());
                     worker.opened = Some(Instant::now());
                 }
-                Ok(Command::Watch(watch)) => worker.watching = watch,
-                Ok(Command::Join { name, password, hidden }) => worker.join(name, password, hidden),
+                Ok(Command::Watch { scan, files: check }) => {
+                    worker.watching = scan;
+                    files = check;
+                }
+                Ok(Command::Import(join)) => {
+                    if let Some(path) = path {
+                        match imports.answer(path, join) {
+                            Ok(Some(c)) => {
+                                let joined = worker.join(c.name, Some(c.password), c.hidden);
+                                worker.notify(if joined { Import::Joined } else { Import::Failed });
+                            }
+                            Ok(None) => {}
+                            Err(error) => worker.notify(error),
+                        }
+                    }
+                }
+                Ok(Command::Join { name, password, hidden }) => {
+                    worker.join(name, password, hidden);
+                }
                 Ok(Command::Forget(name)) => worker.forget(&name),
                 Ok(Command::Rest(rest)) => worker.resting = rest,
                 Ok(Command::Woke) => {

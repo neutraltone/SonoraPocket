@@ -1161,6 +1161,8 @@ pub struct App {
     none_for: f32,
     search_age: f32,
     wifi_requests: Vec<wifi::Request>,
+    /// Leaving the question by any route counts as Cancel.
+    wifi_asking: bool,
     /// What Bluetooth has, once the host has said; none on a player without it.
     bluetooth: Option<crate::bluetooth::Bluetooth>,
     bt_requests: Vec<crate::bluetooth::Request>,
@@ -1501,6 +1503,7 @@ impl App {
             none_for: 0.0,
             search_age: 0.0,
             wifi_requests: Vec::new(),
+            wifi_asking: false,
             bluetooth: None,
             bt_requests: Vec::new(),
             headphones: None,
@@ -2263,6 +2266,7 @@ impl App {
             Kind::ShareHow(_) => return self.t(Key::AddShareHow).to_owned(),
             Kind::ShareAdded(_) => return self.t(Key::ShareAdded).to_owned(),
             Kind::ScanAsk(_) => return self.t(Key::ScanAsk).to_owned(),
+            Kind::WifiImport(name) => return strings::fill(self.t(Key::WifiImportAsk), &[("name", name)]),
             Kind::ForgetNetworkAsk(name) => return strings::fill(self.t(Key::ForgetAskWords), &[("name", name)]),
             Kind::Bluetooth => return self.bluetooth_prose(),
             Kind::FmRadio => return self.fm_prose(),
@@ -3224,7 +3228,10 @@ impl App {
 
     /// The host's news about Wi-Fi. With no connection the networks are
     /// shown unasked; they go away again once one is joined.
-    pub fn set_wifi(&mut self, wifi: Wifi) {
+    pub fn set_wifi(&mut self, mut wifi: Wifi) {
+        if let Some(message) = wifi.import.take() {
+            self.wifi_import(message);
+        }
         if !self.wifi_known {
             self.wifi_known = true;
             self.dirty = true;
@@ -3408,12 +3415,51 @@ impl App {
 
     fn join_as(&mut self, name: String, password: Option<String>, hidden: bool) {
         self.wifi_requests.push(wifi::Request::Join { name, password, hidden });
+        self.joining_network();
+    }
+
+    fn joining_network(&mut self) {
         if self.connecting() {
             self.stack.truncate(1);
             self.wifi_shown = None;
             self.searching_for = 0.0;
             self.none_for = 0.0;
         }
+    }
+
+    pub fn wifi_list_shown(&self) -> bool {
+        matches!(self.top(), Screen::List(l) if l.kind == Kind::Wifi)
+    }
+
+    fn wifi_import(&mut self, message: wifi::Import) {
+        use wifi::Import;
+        // Setup draws the wordmark over notices. Show a failure on the
+        // network list, where the owner can also try again.
+        if self.connecting_shown() && !matches!(message, Import::Ask(_) | Import::Joined) {
+            self.open_wifi();
+        }
+        let key = match message {
+            Import::Ask(name) => {
+                self.wifi_asking = true;
+                // The list may have closed while the host read the file.
+                if self.wifi_list_shown() {
+                    self.push(Kind::WifiImport(name), "wifi.txt".to_owned(), None);
+                    self.dirty = true;
+                }
+                return;
+            }
+            Import::Joined | Import::Failed => {
+                let status = if message == Import::Joined { Key::BluetoothConnected } else { Key::WifiJoinFailed };
+                self.show_toast(format!("{} · {}", self.t(Key::Wifi), self.t(status)));
+                return;
+            }
+            Import::Invalid => Key::WifiInvalid,
+            Import::Name => Key::WifiNameError,
+            Import::Password => Key::WifiPasswordError,
+            Import::Read => Key::WifiReadError,
+            Import::Delete => Key::WifiDeleteError,
+        };
+        self.show_notice("wifi.txt".to_owned(), self.t(key).to_owned());
     }
 
     /// Show the networks now.
@@ -3431,6 +3477,10 @@ impl App {
     }
 
     pub fn take_wifi_requests(&mut self) -> Vec<wifi::Request> {
+        if self.wifi_asking && !self.stack.iter().any(|s| matches!(s, Screen::List(l) if matches!(l.kind, Kind::WifiImport(_)))) {
+            self.wifi_asking = false;
+            self.wifi_requests.push(wifi::Request::Import(false));
+        }
         std::mem::take(&mut self.wifi_requests)
     }
 
@@ -4401,6 +4451,7 @@ impl App {
                 rows.push(Entry::opens(t(Key::ForgetNetworkWords), Kind::ForgetNetworkAsk(name.clone())).with(Action::Open(Kind::ForgetNetworkAsk(name.clone()), t(Key::ForgetNetworkWords).to_owned())));
                 rows
             }
+            Kind::WifiImport(_) => vec![Entry::new(t(Key::Cancel), Action::Cancel), Entry::new(t(Key::JoinNetworkWords), Action::JoinImport)],
             Kind::ForgetNetworkAsk(name) => vec![Entry::new(t(Key::ForgetWords), Action::ForgetNetwork(name.clone())), Entry::new(t(Key::Cancel), Action::Cancel)],
             Kind::Bluetooth => self.bluetooth_entries(),
             Kind::Output => self.output_entries(),
@@ -10406,6 +10457,12 @@ impl App {
                     self.time_asked = f32::MAX;
                 }
                 self.changed_settings();
+            }
+            Action::JoinImport => {
+                self.pop();
+                self.wifi_asking = false;
+                self.wifi_requests.push(wifi::Request::Import(true));
+                self.joining_network();
             }
             Action::JoinNetwork(name) => {
                 self.pop();

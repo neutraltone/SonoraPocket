@@ -1536,6 +1536,43 @@ mod wifi {
     }
 
     #[test]
+    fn a_wifi_file_waits_for_confirmation_even_before_setup() {
+        use crate::wifi::Import;
+        let mut app = App::new(Settings::default(), crate::device::TEST);
+        app.skip_boot();
+        let offline = Wifi { needed: true, fresh: true, ..Default::default() };
+        app.set_wifi(offline.clone());
+        keys(&mut app, &[Input::Select]);
+        assert_eq!(app.take_wifi_requests(), [Request::Scan]);
+        app.set_wifi(Wifi { import: Some(Import::Ask("Harbor House".into())), ..offline.clone() });
+        assert!(app.prose(list(&app)).contains("Harbor House"));
+        assert_eq!(titles(&app), ["Cancel", "Join This Network"]);
+        assert!(app.take_wifi_requests().is_empty());
+        keys(&mut app, &[Input::WheelClockwise, Input::Select]);
+        assert_eq!(app.take_wifi_requests(), [Request::Import(true)]);
+        assert!(app.connecting_shown());
+        app.set_wifi(Wifi { import: Some(Import::Failed), ..offline });
+        assert!(app.wifi_list_shown());
+        assert!(app.toast_left > 0.0);
+    }
+
+    #[test]
+    fn leaving_the_file_question_cancels_once_and_keeps_the_current_network() {
+        for input in [Input::Select, Input::Back, Input::Home] {
+            let mut app = app();
+            let online = Wifi { connected: Some("Harbor House".into()), networks: networks(), ..Default::default() };
+            app.set_wifi(online.clone());
+            open_networks(&mut app);
+            app.take_wifi_requests();
+            app.set_wifi(Wifi { import: Some(crate::wifi::Import::Ask("Pier".into())), ..online });
+            keys(&mut app, &[input]);
+            assert_eq!(app.take_wifi_requests(), [Request::Import(false)]);
+            assert!(app.take_wifi_requests().is_empty());
+            assert_eq!(app.wifi.connected.as_deref(), Some("Harbor House"));
+        }
+    }
+
+    #[test]
     fn a_network_that_does_not_announce_itself_is_typed_in_by_name() {
         let mut app = App::new(Settings::default(), crate::device::TEST);
         app.skip_boot();

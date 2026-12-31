@@ -17,6 +17,7 @@
 //!   --read-only       with --backend: look, but send no commands
 //!   --no-wifi         start with no Wi-Fi connection and made-up networks;
 //!                     the made-up household is found once one is joined
+//!   --wifi-import     with --no-wifi, offer a made-up file on the Wi-Fi page
 //!   --firmware STEP   the radio has no firmware yet: missing, arriving,
 //!                     installing, rejected or no-room
 //!   --headphones in|out  wired headphones are in the jack, or not (unsaid:
@@ -123,6 +124,7 @@ struct Host {
     settings_file: Option<PathBuf>,
     /// The made-up Wi-Fi, when the simulator starts without a connection.
     wifi: Option<Wifi>,
+    wifi_import: bool,
     /// The last look at Wi-Fi the app asked for.
     look: u32,
     bluetooth: Option<sonora_ui::bluetooth::Bluetooth>,
@@ -239,6 +241,9 @@ impl Host {
             let Some(wifi) = &mut self.wifi else { continue };
             match request {
                 wifi::Request::Scan => {
+                    if std::mem::take(&mut self.wifi_import) {
+                        wifi.import = Some(wifi::Import::Ask("Harbor House".into()));
+                    }
                     wifi.networks = vec![
                         Network { name: "Harbor House".into(), bars: 4, security: Security::Password, saved: false },
                         Network { name: "Lighthouse Guest".into(), bars: 3, security: Security::Open, saved: false },
@@ -254,7 +259,14 @@ impl Host {
                         wifi.connected = None;
                     }
                 }
-                wifi::Request::Join { name, .. } => {
+                wifi::Request::Import(false) => {}
+                request @ (wifi::Request::Join { .. } | wifi::Request::Import(true)) => {
+                    let name = if let wifi::Request::Join { name, .. } = request {
+                        name
+                    } else {
+                        wifi.import = Some(wifi::Import::Joined);
+                        "Harbor House".into()
+                    };
                     wifi.connected = Some(name);
                     wifi.needed = false;
                     // The made-up household is found once there is a network.
@@ -266,6 +278,7 @@ impl Host {
                 wifi::Request::Look(number) => wifi.look = number,
             }
             self.app.set_wifi(wifi.clone());
+            wifi.import = None;
             any = true;
         }
         // Made-up Bluetooth: what is asked happens at once.
@@ -378,7 +391,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(id) => sonora_ui::device::by_id(id).ok_or_else(|| format!("no player {id}; known: {}", sonora_ui::device::ALL.iter().map(|p| p.id).collect::<Vec<_>>().join(", ")))?,
         None => sonora_ui::device::ALL[0],
     };
-    let mut host = Host { app: App::new(settings, device), client: None, read_only: flag("--read-only") || (flag("--snapshot") && !flag("--send")), settings_file, wifi: None, look: 0, bluetooth: None, fm_slow: flag("--fm-slow"), staged: Vec::new(), moment: MOMENT };
+    let mut host = Host { app: App::new(settings, device), client: None, read_only: flag("--read-only") || (flag("--snapshot") && !flag("--send")), settings_file, wifi: None, wifi_import: flag("--wifi-import"), look: 0, bluetooth: None, fm_slow: flag("--fm-slow"), staged: Vec::new(), moment: MOMENT };
     if let Some(moment) = value("--clock") {
         host.moment = moment.parse()?;
         host.app.set_clock(host.moment);

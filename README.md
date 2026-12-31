@@ -74,6 +74,8 @@ Sonora Pocket includes 200 visual 'styles'. Some gently animated, some still.
 
 Installation methods vary per device.  Get started with [INSTALL.md](INSTALL.md).
 
+Long Wi-Fi password? On the Innioasis Y2 you can [copy it over USB](devices/y2/INSTALL.md#join-wi-fi-over-usb) and confirm the network on the player.
+
 ### Updates
 
 Once installed, Sonora Pocket can either update itself over Wi-Fi, or via a PC with a little help from you.

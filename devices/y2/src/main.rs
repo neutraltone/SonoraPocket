@@ -222,6 +222,10 @@ impl Network for Y2Network {
         radio::ask_within(json!({"op": "wifi_power", "on": true, "persist": true}), Duration::from_secs(5));
     }
 
+    fn wifi_file(&self) -> Option<&'static str> {
+        Some("/media/internal/music/wifi.txt")
+    }
+
     fn firmware(&self) -> Option<sonora_ui::wifi::Firmware> {
         firmware::wanted()
     }

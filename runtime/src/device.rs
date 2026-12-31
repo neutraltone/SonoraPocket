@@ -328,6 +328,11 @@ pub trait Network: Send + Sync {
     }
     /// Switch Wi-Fi on, as the owner's lasting choice.
     fn switch_on(&self) {}
+    /// An optional, fixed file under a system-controlled directory where
+    /// MTP publishes complete uploads atomically.
+    fn wifi_file(&self) -> Option<&'static str> {
+        None
+    }
     /// What the owner has to copy to the player before its radio works at
     /// all; none once it is there. Asked at each look at the network.
     fn firmware(&self) -> Option<sonora_ui::wifi::Firmware> {

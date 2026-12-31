@@ -127,6 +127,20 @@ cargo run -p sonora-sim -- --device x1 --snapshot out.png --keys s,d --style cit
 
 Find each answer on the player itself (`/sys`, `/proc`, `evtest`, `aplay -l`, the system's own source) or ask your user to run commands and paste the output. Don't guess key codes, device names, or sysfs paths.
 
+### Optional Wi-Fi file
+
+A player that accepts `wifi.txt` implements `Network::wifi_file`. Return a fixed path directly under the system-controlled root of a file transfer service that publishes complete uploads by rename. Leave the default (`None`) on other players. The [Y2 guide](../devices/y2/INSTALL.md#join-wi-fi-over-usb) describes the format.
+
+The Wi-Fi worker checks that path only while the network list is on a lit screen and the radio has its firmware. This reuses its normal checks during setup and in Settings. It waits for unchanged metadata across two checks, reads at most 1,025 bytes, and sends only the network name to the question. On confirmation it reads the same file again and removes it before calling the ordinary join code. Canceling or leaving the question removes it without joining. A failed deletion suppresses that file for the rest of the run. The worker never passes a password through the interface.
+
+Try the question with a made-up network in the simulator:
+
+```
+cargo run -p sonora-sim -- --no-wifi --wifi-import --keys s --snapshot wifi.png
+```
+
+On Linux with the graphics development libraries installed (libdrm, GBM, EGL, and GLES), run `cargo test -p sonora-runtime` as well as `cargo test`. The runtime tests use temporary files and a local socket in place of the radio.
+
 ### 3. The build facts
 
 Besides the screen, `devices/x1/device.env` is read by `scripts/build-device.sh`, `build-doom.sh`, and `build-release.sh`. It names the crate, the Rust target and any flags for the player's CPU, the cross compiler's prefix, where the toolchain and the player's libraries are on the computer, and the Python build and wheel platforms for the runtime archive. It may define `after_release`, which runs after a release is built (the Y2 makes its owners' package there). Each script's opening comment lists every variable it reads.
